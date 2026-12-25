@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ランダム画像ビューア</title>
+  <style>
+    body { font-family: sans-serif; text-align: center; padding: 24px; }
+    #image-container { display: inline-block; cursor: pointer; transition: transform 0.1s; }
+    #image-container img { width: 150px; height: 150px; object-fit: cover; border-radius: 15px; }
+    #text-display { margin-top: 20px; font-size: 20px; font-weight: bold; white-space: pre-wrap; min-height: 54px; }
+    button { margin-top: 20px; padding: 8px 16px; background: #28a745; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <p style="color:#666;">▼ 画像をクリックしてね</p>
+  <div id="image-container"><img id="photo" alt="" /></div>
+  <div id="text-display"></div>
+  <div><button id="next-btn" type="button">別の画像をランダム表示</button></div>
+
+  <script>
+    const STORAGE_KEY = "seen_image_urls_v1";
+    let allPhotos = [];
+    let currentPhoto = null;
+    const textCache = new Map();
+
+    function getSeenSet() {
+      try { return new Set(JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "[]")); }
+      catch { return new Set(); }
+    }
+
+    function saveSeenSet(set) {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...set]));
+    }
+
+    function pickNextPhoto() {
+      let seen = getSeenSet();
+      let pool = allPhotos.filter(p => !seen.has(p.image));
+      if (pool.length === 0) {
+        seen = new Set();
+        pool = allPhotos;
+      }
+      const next = pool[Math.floor(Math.random() * pool.length)];
+      seen.add(next.image);
+      saveSeenSet(seen);
+      return next;
+    }
+
+    async function loadText(textFile) {
+      if (textCache.has(textFile)) return textCache.get(textFile);
+      const res = await fetch(textFile, { cache: "no-store" });
+      if (!res.ok) throw new Error(`テキスト取得失敗: ${textFile}`);
+      const text = await res.text();
+      textCache.set(textFile, text);
+      return text;
+    }
+
+    function renderPhoto(photo) {
+      currentPhoto = photo;
+      const img = document.getElementById("photo");
+      img.loading = "eager";
+      img.decoding = "async";
+      img.src = photo.image;
+      img.alt = photo.member;
+      document.getElementById("text-display").textContent = "";
+    }
+
+    document.getElementById("image-container").addEventListener("click", async (e) => {
+      if (!currentPhoto) return;
+      const el = e.currentTarget;
+      el.style.transform = "scale(0.95)";
+      setTimeout(() => { el.style.transform = "scale(1)"; }, 100);
+
+      const displayEl = document.getElementById("text-display");
+      try {
+        displayEl.textContent = await loadText(currentPhoto.textFile);
+      } catch (err) {
+        displayEl.textContent = "テキストを読み込めませんでした";
+      }
+    });
+
+    document.getElementById("next-btn").addEventListener("click", () => {
+      if (allPhotos.length > 0) renderPhoto(pickNextPhoto());
+    });
+
+    fetch("./manifest.json", { cache: "no-store" })
+      .then(res => res.json())
+      .then(groups => {
+        allPhotos = groups.flatMap(g =>
+          (g.images || []).map(image => ({
+            group: g.group,
+            member: g.member,
+            textFile: g.textFile,
+            image
+          }))
+        );
+        if (allPhotos.length > 0) renderPhoto(pickNextPhoto());
+      });
+  </script>
+</body>
+</html>
