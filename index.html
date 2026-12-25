@@ -7,19 +7,29 @@
   <style>
     body { font-family: sans-serif; text-align: center; padding: 24px; }
     #image-container { display: inline-block; cursor: pointer; transition: transform 0.1s; }
-    #image-container img { width: 150px; height: 150px; object-fit: cover; border-radius: 15px; }
-    #text-display { margin-top: 20px; font-size: 20px; font-weight: bold; white-space: pre-wrap; min-height: 54px; }
+    #image-container img { width: 150px; height: 150px; object-fit: cover; border-radius: 15px; background: #f3f3f3; }
+    #text-wrap { margin-top: 18px; }
+    #text-display {
+      display: inline-block;
+      text-align: left;
+      font-size: 13px;
+      line-height: 1.6;
+      font-weight: normal;
+      white-space: pre-wrap;
+      max-width: 92vw;
+      min-height: 40px;
+    }
     button { margin-top: 20px; padding: 8px 16px; background: #28a745; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
   </style>
 </head>
 <body>
   <p style="color:#666;">▼ 画像をクリックしてね</p>
   <div id="image-container"><img id="photo" alt="" /></div>
-  <div id="text-display"></div>
+  <div id="text-wrap"><div id="text-display"></div></div>
   <div><button id="next-btn" type="button">別の画像をランダム表示</button></div>
 
   <script>
-    const STORAGE_KEY = "seen_image_urls_v1";
+    const STORAGE_KEY = "ebidan_all_seen_v1";
     let allPhotos = [];
     let currentPhoto = null;
     const textCache = new Map();
@@ -48,7 +58,7 @@
 
     async function loadText(textFile) {
       if (textCache.has(textFile)) return textCache.get(textFile);
-      const res = await fetch(textFile, { cache: "no-store" });
+      const res = await fetch(encodeURI(textFile), { cache: "no-store" });
       if (!res.ok) throw new Error(`テキスト取得失敗: ${textFile}`);
       const text = await res.text();
       textCache.set(textFile, text);
@@ -60,7 +70,10 @@
       const img = document.getElementById("photo");
       img.loading = "eager";
       img.decoding = "async";
-      img.src = photo.image;
+      img.onerror = () => {
+        document.getElementById("text-display").textContent = `画像が読み込めません:\n${photo.image}`;
+      };
+      img.src = encodeURI(photo.image);
       img.alt = photo.member;
       document.getElementById("text-display").textContent = "";
     }
@@ -84,7 +97,10 @@
     });
 
     fetch("./manifest.json", { cache: "no-store" })
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error("manifest.json の取得に失敗しました");
+        return res.json();
+      })
       .then(groups => {
         allPhotos = groups.flatMap(g =>
           (g.images || []).map(image => ({
@@ -94,7 +110,14 @@
             image
           }))
         );
-        if (allPhotos.length > 0) renderPhoto(pickNextPhoto());
+        if (allPhotos.length === 0) {
+          document.getElementById("text-display").textContent = "画像リストが空です";
+          return;
+        }
+        renderPhoto(pickNextPhoto());
+      })
+      .catch(err => {
+        document.getElementById("text-display").textContent = `読み込みエラー: ${err.message}`;
       });
   </script>
 </body>
